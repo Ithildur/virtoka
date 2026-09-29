@@ -1,0 +1,17 @@
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Generated dependencies and local verification artifacts are not release source"
+paths = [
+  '''^web/node_modules/''',
+  '''^web/dist/''',
+  '''^build/''',
+]
+
+[[allowlists]]
+description = "Public package-repository signing-key fingerprints are identifiers, not credentials"
+regexes = [
+  '''B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8''',
+  '''1005FB68604CE9B8F6879CF759F18EDF47F24417''',
+]

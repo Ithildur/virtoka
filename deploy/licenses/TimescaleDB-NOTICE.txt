@@ -1,0 +1,18 @@
+TimescaleDB contains code under the Apache License Version 2.0, compatible
+licenses, and the Timescale License. Files outside the upstream `tsl`
+directory are Apache-2.0 unless otherwise marked; code and shared objects from
+`tsl` are governed by the Timescale License unless otherwise marked.
+
+Virtoka installs the self-hosted TimescaleDB package and uses columnstore
+and continuous aggregate features. It does not offer TimescaleDB or its SQL
+interfaces as a hosted database service. Operators remain responsible for
+reviewing the current license terms for their deployment and distribution.
+
+Upstream license map:
+https://github.com/timescale/timescaledb/blob/main/LICENSE
+
+Apache License 2.0:
+https://github.com/timescale/timescaledb/blob/main/LICENSE-APACHE
+
+Timescale License Agreement:
+https://github.com/timescale/timescaledb/blob/main/tsl/LICENSE-TIMESCALE

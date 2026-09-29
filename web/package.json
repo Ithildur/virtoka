@@ -1,0 +1,61 @@
+{
+  "name": "virtoka-web",
+  "version": "0.1.0",
+  "private": true,
+  "packageManager": "bun@1.4.5",
+  "type": "module",
+  "scripts": {
+    "api:generate": "bun scripts/api-contract.ts --write",
+    "api:check": "bun scripts/api-contract.ts",
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "check:i18n": "bun scripts/check-i18n.ts",
+    "lint": "bun run check:i18n && eslint \"src/**/*.{ts,tsx}\" --max-warnings 0",
+    "typecheck": "tsc -p tsconfig.app.json --noEmit && tsc -p tsconfig.node.json --noEmit"
+  },
+  "dependencies": {
+    "@heroui-pro/react": "1.1.0",
+    "@heroui/react": "^3.2.9",
+    "@heroui/styles": "^3.2.9",
+    "@internationalized/date": "^3.12.4",
+    "@novnc/novnc": "^1.7.0",
+    "@react-aria/ssr": "^3.10.1",
+    "@react-aria/utils": "^3.34.1",
+    "@react-stately/utils": "^3.12.1",
+    "@xterm/addon-fit": "0.11.0",
+    "@xterm/xterm": "6.0.0",
+    "lucide-react": "^1.93.0",
+    "motion": "^15.0.3",
+    "react": "^19.3.1",
+    "react-aria": "^3.54.0",
+    "react-aria-components": "^1.23.0",
+    "react-dom": "^19.3.1",
+    "react-resizable-panels": "^4.27.4",
+    "react-stately": "^3.52.0",
+    "recharts": "3.11.3",
+    "tailwind-merge": "^3.7.3",
+    "tailwind-variants": "^4.1.0"
+  },
+  "devDependencies": {
+    "openapi-typescript": "7.13.0",
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@typescript-eslint/parser": "8.76.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "eslint": "10.17.0",
+    "eslint-plugin-react-hooks": "7.1.1",
+    "tailwindcss": "^4.3.5",
+    "typescript": "5.9.3",
+    "vite": "^8.4.4"
+  },
+  "overrides": {
+    "cross-spawn": "7.1.1"
+  },
+  "trustedDependencies": [
+    "heroui-pro",
+    "@heroui-pro/react"
+  ]
+}

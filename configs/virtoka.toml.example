@@ -1,0 +1,41 @@
+# Startup-only settings. Business policy is stored in the audited database.
+
+[database]
+host = "127.0.0.1"
+port = 5432
+name = "virtoka"
+user = "virtoka"
+password_file = "/etc/virtoka/database.password"
+ssl_mode = "disable"
+credential_key_path = "/var/lib/virtoka/credential.keyring"
+
+[log]
+level = "info"
+format = "json"
+
+[http]
+# Reverse-proxy mode: the proxy terminates HTTPS, overwrites X-Forwarded-For,
+# X-Forwarded-Host, and X-Forwarded-Proto, then connects over loopback HTTP.
+listen = "127.0.0.1:18006"
+origin = "https://panel.example"
+static_dir = "/opt/virtoka/current/web"
+trusted_proxy_cidrs = ["127.0.0.1/32", "::1/128"]
+
+# Direct mode: listen on a non-loopback IP, remove trusted_proxy_cidrs, and
+# configure both TLS paths. Plaintext public HTTP is never supported.
+# listen = "0.0.0.0:18006"
+# tls_cert_path = "/etc/virtoka/cert/cert.pem"
+# tls_key_path = "/etc/virtoka/cert/cert.key"
+
+[control]
+# Node control uses gRPC over HTTP/2 TCP with mutual TLS. UDP/QUIC is not used.
+listen = "0.0.0.0:18007"
+advertise = "panel.example:18007"
+server_name = "virtoka-control"
+ca_cert_path = "/etc/virtoka/control/ca.pem"
+ca_key_path = "/etc/virtoka/control/ca.key"
+server_cert_path = "/etc/virtoka/control/server.pem"
+server_key_path = "/etc/virtoka/control/server.key"
+
+[release]
+bundle_root = "/opt/virtoka/current/release"

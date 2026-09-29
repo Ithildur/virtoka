@@ -1,0 +1,109 @@
+name: release
+
+on:
+  push:
+    tags: ["[0-9]+.[0-9]+.[0-9]+*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version for a test build (artifacts only)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: signed-release
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: ${{ !github.event.deleted }}
+    uses: ./.github/workflows/check.yml
+    secrets:
+      HEROUI_AUTH_TOKEN: ${{ secrets.HEROUI_AUTH_TOKEN }}
+
+  build:
+    needs: verify
+    environment: release
+    strategy:
+      matrix:
+        arch: [amd64, arm64]
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+          cache: true
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: web/package.json
+
+      - name: Install pinned release tools
+        run: scripts/setup-ci.sh release
+
+      - name: Build signed release
+        env:
+          HEROUI_AUTH_TOKEN: ${{ secrets.HEROUI_AUTH_TOKEN }}
+          SIGNING_KEY_PEM: ${{ secrets.VIRTOKA_RELEASE_SIGNING_KEY_PEM }}
+          TRUST_KEY_PEM: ${{ vars.VIRTOKA_RELEASE_TRUST_KEY_PEM }}
+          PRODUCT_VERSION: ${{ inputs.version || github.ref_name }}
+          PANEL_ARCH: ${{ matrix.arch }}
+        run: |
+          : "${SIGNING_KEY_PEM:?Missing VIRTOKA_RELEASE_SIGNING_KEY_PEM}"
+          : "${TRUST_KEY_PEM:?Missing VIRTOKA_RELEASE_TRUST_KEY_PEM}"
+          keys="$(mktemp -d "${RUNNER_TEMP}/virtoka-keys.XXXXXXXX")"
+          trap 'rm -rf -- "$keys"' EXIT
+          (umask 077; printf '%s\n' "$SIGNING_KEY_PEM" > "$keys/signing.pem")
+          printf '%s\n' "$TRUST_KEY_PEM" > "$keys/trust.pem"
+          unset SIGNING_KEY_PEM TRUST_KEY_PEM
+
+          scripts/build-release.sh \
+            --output "$RUNNER_TEMP/release" \
+            --version "$PRODUCT_VERSION" \
+            --signing-key "$keys/signing.pem" \
+            --trust-key "$keys/trust.pem" \
+            --panel-arch "$PANEL_ARCH" \
+            --node-arches amd64,arm64
+
+      - name: Upload signed release artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: virtoka-linux-${{ matrix.arch }}
+          path: ${{ runner.temp }}/release/*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+
+  publish:
+    needs: [verify, build]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: virtoka-linux-*
+          merge-multiple: true
+          path: release
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
+        with:
+          tag_name: ${{ github.ref_name }}
+          files: |
+            release/*-linux-amd64.tar.gz
+            release/*-linux-amd64.tar.gz.sha256
+            release/*-linux-arm64.tar.gz
+            release/*-linux-arm64.tar.gz.sha256
+          fail_on_unmatched_files: true
+          prerelease: ${{ needs.verify.outputs.channel == 'prerelease' }}
+          generate_release_notes: true

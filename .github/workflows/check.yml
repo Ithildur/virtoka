@@ -1,0 +1,133 @@
+name: check
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_call:
+    outputs:
+      channel:
+        description: Release channel for a version tag
+        value: ${{ jobs.check.outputs.channel }}
+    secrets:
+      HEROUI_AUTH_TOKEN:
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    outputs:
+      channel: ${{ steps.version.outputs.channel }}
+    services:
+      postgres:
+        image: timescale/timescaledb:2.32.3-pg18
+        env:
+          POSTGRES_PASSWORD: virtoka-ci-admin
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+          cache: true
+
+      - name: Validate release tag
+        if: github.ref_type == 'tag'
+        id: version
+        run: |
+          channel="$(go run ./cmd/releasever channel "$GITHUB_REF_NAME")"
+          echo "channel=$channel" >> "$GITHUB_OUTPUT"
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: web/package.json
+
+      - name: Install pinned ShellCheck
+        run: scripts/setup-ci.sh
+
+      - name: Verify PostgreSQL and TimescaleDB migration
+        env:
+          PGPASSWORD: virtoka-ci-admin
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client
+          psql --host 127.0.0.1 --username postgres --dbname postgres --set ON_ERROR_STOP=1 <<'SQL'
+          CREATE ROLE virtoka_ci LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION PASSWORD 'virtoka-ci-runtime';
+          CREATE DATABASE virtoka_ci OWNER postgres TEMPLATE template0 ENCODING 'UTF8';
+          SQL
+          psql --host 127.0.0.1 --username postgres --dbname virtoka_ci --set ON_ERROR_STOP=1 <<'SQL'
+          CREATE EXTENSION IF NOT EXISTS timescaledb;
+          SQL
+          umask 077
+          install -d -m 0700 /tmp/virtoka-ci
+          printf '%s\n' 'virtoka-ci-runtime' > /tmp/virtoka-ci/database.password
+          printf '%s\n' 'virtoka-ci-admin' > /tmp/virtoka-ci/database-admin.password
+          cat > /tmp/virtoka-ci/config.toml <<'TOML'
+          [database]
+          host = "127.0.0.1"
+          port = 5432
+          name = "virtoka_ci"
+          user = "virtoka_ci"
+          password_file = "/tmp/virtoka-ci/database.password"
+          ssl_mode = "disable"
+          credential_key_path = "/tmp/virtoka-ci/credential.keyring"
+
+          [log]
+          level = "info"
+          format = "text"
+
+          [http]
+          listen = "127.0.0.1:18006"
+          origin = "https://127.0.0.1:18006"
+          static_dir = "/tmp/virtoka-ci/web"
+          trusted_proxy_cidrs = ["127.0.0.1/32"]
+
+          [control]
+          listen = "127.0.0.1:18007"
+          advertise = "127.0.0.1:18007"
+          server_name = "virtoka-control"
+          ca_cert_path = "/tmp/virtoka-ci/control/ca.pem"
+          ca_key_path = "/tmp/virtoka-ci/control/ca.key"
+          server_cert_path = "/tmp/virtoka-ci/control/server.pem"
+          server_key_path = "/tmp/virtoka-ci/control/server.key"
+
+          [release]
+          bundle_root = "/tmp/virtoka-ci/release"
+          TOML
+          go run ./cmd/virtoka database migrate --config /tmp/virtoka-ci/config.toml \
+            --database-admin-user postgres \
+            --database-admin-password-file /tmp/virtoka-ci/database-admin.password
+
+      - name: Check backend and workflows
+        env:
+          VIRTOKA_TEST_DSN: host=127.0.0.1 dbname=virtoka_ci user=virtoka_ci sslmode=disable
+          PGPASSWORD: virtoka-ci-runtime
+        run: make backend-check
+
+      - name: Install web dependencies
+        id: web
+        if: github.actor != 'dependabot[bot]' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        working-directory: web
+        env:
+          HEROUI_AUTH_TOKEN: ${{ secrets.HEROUI_AUTH_TOKEN }}
+          BUN_TMPDIR: /tmp
+          BUN_INSTALL: /tmp/bun-install
+        run: |
+          : "${HEROUI_AUTH_TOKEN:?HEROUI_AUTH_TOKEN is required for web checks}"
+          bun install --frozen-lockfile
+
+      - name: Check web
+        if: steps.web.outcome == 'success'
+        run: make web-check

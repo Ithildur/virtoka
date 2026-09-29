@@ -1,0 +1,10 @@
+--- a/lib/ModuleFunctions.php
++++ b/lib/ModuleFunctions.php
+@@ -135,6 +135,7 @@
+             $options = [
++                "serviceRef" => ($this->getMultiInstancePrefix() ?: 'default') . ':' . (int) $params['serviceid'],
+                 "packageId" => $params['configoption2'],
+                 "userId" => $data->data->id,
+                 "hypervisorId" => $params['configoption1'],
+                 "ipv4" => $params['configoption3'],
+             ];

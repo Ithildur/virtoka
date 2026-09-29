@@ -1,0 +1,8 @@
+catalog_public_key_pem = '''
+-----BEGIN PUBLIC KEY-----
+MCowBQYDK2VwAyEAPuiPlF/R+Iz+hmlKylO/JRgGMxj3p2ltekvM0RW4cvo=
+-----END PUBLIC KEY-----
+'''
+
+# Public HTTPS origin of the bucket containing catalog.json and image objects.
+r2_base_url = "https://images.example.com"

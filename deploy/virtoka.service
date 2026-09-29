@@ -1,0 +1,42 @@
+[Unit]
+Description=Virtoka Control Plane
+Wants=network-online.target
+After=network-online.target postgresql.service
+
+[Service]
+Type=notify
+NotifyAccess=main
+TimeoutStartSec=20min
+User=virtoka
+Group=virtoka
+WorkingDirectory=/opt/virtoka
+ExecStart=/opt/virtoka/current/panel serve --config /etc/virtoka/virtoka.toml
+TimeoutStopSec=60
+Restart=on-failure
+RestartSec=2s
+StateDirectory=virtoka
+StateDirectoryMode=0700
+RuntimeDirectory=virtoka
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectHostname=true
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+SystemCallArchitectures=native
+ReadWritePaths=/var/lib/virtoka /run/virtoka /etc/virtoka/control
+RestrictSUIDSGID=true
+LockPersonality=true
+UMask=0077
+LimitNOFILE=65536
+TasksMax=1024
+MemoryMax=4G
+
+[Install]
+WantedBy=multi-user.target
