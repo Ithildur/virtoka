@@ -55,11 +55,10 @@ func run(arguments []string, output io.Writer) error {
 		*schemaVersion < 0 || (*architecture != "amd64" && *architecture != "arm64") {
 		return fmt.Errorf("complete absolute release inputs are required")
 	}
-	if *manifestOnly {
-		if *privateKeyPath != "" || *publicKeyPath != "" {
-			return fmt.Errorf("manifest preparation does not accept signing credentials")
-		}
-	} else if !filepath.IsAbs(*privateKeyPath) || !filepath.IsAbs(*publicKeyPath) {
+	if *manifestOnly && (*privateKeyPath != "" || *publicKeyPath != "") {
+		return fmt.Errorf("manifest preparation does not accept signing credentials")
+	}
+	if !*manifestOnly && (!filepath.IsAbs(*privateKeyPath) || !filepath.IsAbs(*publicKeyPath)) {
 		return fmt.Errorf("offline signing requires absolute signing and trust key paths")
 	}
 	artifacts, err := collectArtifacts(*bundle, *architecture)
@@ -74,20 +73,23 @@ func run(arguments []string, output io.Writer) error {
 	if err := releasepkg.VerifyBundle(*bundle, manifest); err != nil {
 		return err
 	}
-	manifestPath := filepath.Join(*bundle, "manifest.json")
 	if *manifestOnly {
 		canonical, err := releasepkg.Canonical(manifest)
 		if err != nil {
 			return err
 		}
-		return writeAtomic(manifestPath, canonical, 0o644)
+		return writeAtomic(filepath.Join(*bundle, "manifest.json"), canonical, 0o644)
 	}
-	privateKey, err := loadPrivateKey(*privateKeyPath)
+	return signBundle(*bundle, manifest, *privateKeyPath, *publicKeyPath, output)
+}
+
+func signBundle(bundle string, manifest releasepkg.Manifest, privateKeyPath, publicKeyPath string, output io.Writer) error {
+	privateKey, err := loadPrivateKey(privateKeyPath)
 	if err != nil {
 		return err
 	}
 	defer clear(privateKey)
-	trustRaw, err := os.ReadFile(*publicKeyPath)
+	trustRaw, err := os.ReadFile(publicKeyPath)
 	if err != nil {
 		return err
 	}
@@ -106,13 +108,13 @@ func run(arguments []string, output io.Writer) error {
 	if err != nil {
 		return err
 	}
-	if err := writeAtomic(manifestPath, canonical, 0o644); err != nil {
+	if err := writeAtomic(filepath.Join(bundle, "manifest.json"), canonical, 0o644); err != nil {
 		return err
 	}
-	if err := writeAtomic(filepath.Join(*bundle, "manifest.sig"), signature, 0o644); err != nil {
+	if err := writeAtomic(filepath.Join(bundle, "manifest.sig"), signature, 0o644); err != nil {
 		return err
 	}
-	if err := writeAtomic(filepath.Join(*bundle, "release-trust.pem"), pem.EncodeToMemory(trustBlock), 0o644); err != nil {
+	if err := writeAtomic(filepath.Join(bundle, "release-trust.pem"), pem.EncodeToMemory(trustBlock), 0o644); err != nil {
 		return err
 	}
 	fingerprint := sha256.Sum256(trustBlock.Bytes)

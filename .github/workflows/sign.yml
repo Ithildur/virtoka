@@ -1,36 +1,44 @@
 name: sign
-run-name: Sign ${{ github.event.workflow_run.display_title }}
+run-name: Sign ${{ github.event.workflow_run.head_branch }}
 
 on:
   workflow_run:
     workflows: [release]
     types: [completed]
 
-permissions: {}
+permissions:
+  actions: read
 
 defaults:
   run:
     shell: bash
 
 env:
-  VERSION: ${{ github.event.workflow_run.display_title }}
+  COMMIT: ${{ github.event.workflow_run.head_sha }}
+  TAG: ${{ github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch || '' }}
 
 jobs:
-  # workflow_run uses the default branch's workflow. Only sign builds of its current commit.
   sign:
     if: >-
       github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.head_repository.full_name == github.repository &&
-      github.event.workflow_run.head_sha == github.sha &&
       github.event.workflow.path == '.github/workflows/release.yml' &&
-      (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch')
+      (github.event.workflow_run.event == 'push' ||
+       (github.event.workflow_run.event == 'workflow_dispatch' && github.event.workflow_run.head_branch == 'main'))
     runs-on: ubuntu-24.04
     environment: release
-    outputs:
-      prerelease: ${{ steps.check.outputs.prerelease }}
     permissions:
       actions: read
+      contents: read
     steps:
+      - name: Verify build commit belongs to main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          base=${TAG:+refs/tags/$TAG}
+          gh api "repos/$GITHUB_REPOSITORY/compare/${base:-$COMMIT}...$GITHUB_SHA" |
+            jq -e --arg sha "$COMMIT" '.base_commit.sha == $sha and .merge_base_commit.sha == $sha'
+
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           github-token: ${{ github.token }}
@@ -38,40 +46,32 @@ jobs:
           pattern: manifest-*
           path: manifests
 
-      - name: Check release identity
-        id: check
+      - name: Check release manifests
         env:
-          REF_NAME: ${{ github.event.workflow_run.head_branch }}
-          EVENT: ${{ github.event.workflow_run.event }}
           TRUST_KEY_PEM: ${{ vars.VIRTOKA_RELEASE_TRUST_KEY_PEM }}
         run: |
-          [[ "$EVENT" == push && "$REF_NAME" == "$VERSION" || "$EVENT" == workflow_dispatch && "$REF_NAME" == main ]]
-          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+[0-9A-Za-z.+-]*$ ]]
-          if [[ "${VERSION%%+*}" == *-* ]]; then
-            echo 'prerelease=true' >> "$GITHUB_OUTPUT"
-          else
-            echo 'prerelease=false' >> "$GITHUB_OUTPUT"
-          fi
-          mkdir signed
-          openssl pkey -pubin -out signed/release-trust.pem <<< "$TRUST_KEY_PEM"
+          version=${TAG:-$(jq -er .product_version manifests/manifest-amd64/manifest.json)}
+          [[ "$version" =~ ^[0-9][0-9A-Za-z.+-]*$ ]]
           for arch in amd64 arm64; do
-            cp "manifests/manifest-$arch/manifest.json" "signed/$arch.json"
-            jq -es --arg version "$VERSION" --arg arch "$arch" '
+            bundle="signed/virtoka-$version-linux-$arch"
+            mkdir -p "$bundle"
+            mv "manifests/manifest-$arch/manifest.json" "$bundle/"
+            openssl pkey -pubin -out "$bundle/release-trust.pem" <<< "$TRUST_KEY_PEM"
+            jq -es --arg version "$version" --arg arch "$arch" '
               length == 1 and (.[0] |
-              .format == "virtoka-panel-release-v1" and .product_version == $version and
-              .node_version == $version and
+              .format == "virtoka-panel-release-v1" and .product_version == $version and .node_version == $version and
               ([.artifacts[] | select(.kind == "panel") | .architecture] == [$arch]) and
               all(.artifacts[]; (.file | test("^[a-z0-9][a-z0-9._-]*$")) and (.sha256 | test("^sha256:[0-9a-f]{64}$"))))
-            ' "signed/$arch.json" >/dev/null
+            ' "$bundle/manifest.json" >/dev/null
           done
 
       - name: Sign canonical manifests
         env:
           SIGNING_KEY_PEM: ${{ secrets.VIRTOKA_RELEASE_SIGNING_KEY_PEM }}
         run: |
-          for arch in amd64 arm64; do
-            openssl pkeyutl -sign -rawin -inkey /dev/stdin -in "signed/$arch.json" \
-              -out "signed/$arch.sig" <<< "$SIGNING_KEY_PEM"
+          for bundle in signed/*; do
+            openssl pkeyutl -sign -rawin -inkey /dev/stdin -in "$bundle/manifest.json" \
+              -out "$bundle/manifest.sig" <<< "$SIGNING_KEY_PEM"
           done
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -84,17 +84,13 @@ jobs:
   package:
     needs: sign
     runs-on: ubuntu-24.04
-    strategy:
-      matrix:
-        arch: [amd64, arm64]
-    permissions:
-      actions: read
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           github-token: ${{ github.token }}
           run-id: ${{ github.event.workflow_run.id }}
-          name: payload-${{ matrix.arch }}
+          pattern: payload-*
+          merge-multiple: true
           path: payload
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -102,41 +98,38 @@ jobs:
           name: signatures
           path: signed
 
-      - name: Verify and package release
-        env:
-          ARCH: ${{ matrix.arch }}
+      - name: Verify and package releases
         run: |
-          name="virtoka-$VERSION-linux-$ARCH"
-          mkdir -p "$name/artifacts"
-          cp "signed/$ARCH.json" "$name/manifest.json"
-          cp "signed/$ARCH.sig" "$name/manifest.sig"
-          cp signed/release-trust.pem "$name/"
-          (
-            cd "$name"
-            openssl pkeyutl -verify -rawin -pubin -inkey release-trust.pem -in manifest.json -sigfile manifest.sig
-            jq -er '.artifacts[] | (.sha256 | ltrimstr("sha256:")) + "  " +
-              (if .kind == "panel_installer" then "" else "artifacts/" end) + .file' manifest.json > ../checksums
-            while read -r _ file; do
-              mv -- "../payload/$file" "$file"
-            done < ../checksums
-            sha256sum --check --strict ../checksums
-            chmod 0755 install.sh artifacts/node-installer.sh artifacts/virtoka-*
-          )
           mkdir release
-          tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cf - "$name" |
-            gzip -n > "release/$name.tar.gz"
-          (cd release && sha256sum "$name.tar.gz" > "$name.tar.gz.sha256")
+          for bundle in signed/*; do
+            name=${bundle##*/}
+            (
+              cd "$bundle"
+              openssl pkeyutl -verify -rawin -pubin -inkey release-trust.pem -in manifest.json -sigfile manifest.sig
+              mkdir artifacts
+              jq -er '.artifacts[] | (.sha256 | ltrimstr("sha256:")) + "  " +
+                (if .kind == "panel_installer" then "" else "artifacts/" end) + .file' manifest.json > "$RUNNER_TEMP/checksums"
+              while read -r _ file; do
+                mv -- "$GITHUB_WORKSPACE/payload/$name/$file" "$file"
+              done < "$RUNNER_TEMP/checksums"
+              sha256sum --check --strict "$RUNNER_TEMP/checksums"
+              chmod 0755 install.sh artifacts/node-installer.sh artifacts/virtoka-*
+            )
+            tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -C signed -cf - "$name" |
+              gzip -n > "release/$name.tar.gz"
+            (cd release && sha256sum "$name.tar.gz" > "$name.tar.gz.sha256")
+          done
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: virtoka-linux-${{ matrix.arch }}
+          name: virtoka-linux
           path: release/*
           if-no-files-found: error
           compression-level: 0
           retention-days: 30
 
   publish:
-    needs: [sign, package]
+    needs: package
     if: github.event.workflow_run.event == 'push'
     runs-on: ubuntu-24.04
     permissions:
@@ -144,19 +137,20 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: virtoka-linux-*
-          merge-multiple: true
+          name: virtoka-linux
           path: release
 
       - name: Publish GitHub Release
-        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
-        with:
-          tag_name: ${{ env.VERSION }}
-          files: |
-            release/*-linux-amd64.tar.gz
-            release/*-linux-amd64.tar.gz.sha256
-            release/*-linux-arm64.tar.gz
-            release/*-linux-arm64.tar.gz.sha256
-          fail_on_unmatched_files: true
-          prerelease: ${{ needs.sign.outputs.prerelease }}
-          generate_release_notes: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$TAG" --jq .sha)" == "$COMMIT" ]]
+          files=(release/virtoka-"$TAG"-linux-{amd64,arm64}.tar.gz{,.sha256})
+          if gh release view "$TAG" >/dev/null; then
+            gh release upload "$TAG" "${files[@]}" --clobber
+          else
+            flags=(--verify-tag --generate-notes)
+            if [[ "${TAG%%+*}" == *-* ]]; then flags+=(--prerelease); fi
+            gh release create "$TAG" "${files[@]}" "${flags[@]}"
+          fi

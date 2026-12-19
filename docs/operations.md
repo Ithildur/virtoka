@@ -49,15 +49,15 @@ Panel 和 Node 从同一份源码构建。
 
 将 `release` 环境的部署规则设为仅允许 `main` 分支，不允许标签。私钥只放在该环境里。安装者需从独立渠道取得公钥和指纹。
 
-在 `main` 当前提交上推送不带 `v` 前缀的 SemVer 标签会自动发布。等签名流程启动后再推进 `main`。
+在 `main` 分支历史中的提交上推送不带 `v` 前缀的 SemVer 标签会自动发布。构建期间可以继续推进 `main`。
 
 1. `release` 工作流在 AMD64 和 ARM64 Runner 上构建 Panel，分别上传清单与未签名文件。
-2. 默认分支上的 `sign` 工作流只接受与当前 `main` 提交一致的成功构建。签名任务只下载清单，核对版本和架构，由 OpenSSL 签名。
-3. 独立的打包任务验证签名和各文件摘要，生成压缩包和 SHA-256 校验文件。只有发布任务能写入 GitHub Release。预发布版本自动标记为 Pre-release。
+2. 默认分支上的 `sign` 工作流检查构建提交属于 `main` 历史。签名任务只下载清单，核对版本和架构，由 OpenSSL 签名。
+3. 打包任务验证签名和文件摘要，生成两个架构的压缩包和 SHA-256 校验文件。只有发布任务能写入 GitHub Release。签名和发布前都会核对标签仍指向构建提交。
 
 Panel 和 Node 按 SemVer 优先级比较版本，只接受更高版本。构建元数据（`+` 后缀）不影响优先级。重试同一次更新必须使用相同的签名清单，修订已发布的版本时使用新版本号。签名密钥轮换使用独立的信任序号。
 
-试构建时在 `Actions → release → Run workflow` 选择 `main` 并填写 `version`。从后续 `sign` 工作流下载签名包。手动运行不会创建或更新 GitHub Release。
+试构建时在 `Actions → release → Run workflow` 选择 `main` 并填写 `version`。从后续 `sign` 工作流下载包含两个架构的 `virtoka-linux` 制品。手动运行不会创建或更新 GitHub Release。
 
 ### 本地离线签名
 
