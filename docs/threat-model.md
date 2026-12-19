@@ -146,7 +146,7 @@ SSH 是默认安装和固定修复入口；手动包与短时配对只为无入�
 
 - 独立发布 trust anchor 先验签根包；
 - Ed25519 签名、确定性清单、SemVer 防回滚、target/profile/size/digest/protocol；
-- 构建、签名、打包和发布使用不同 Runner。签名任务不检出仓库、不运行构建产物，只有 OpenSSL 签名步骤使用私钥。签名绑定清单内容，构建源码及依赖仍需审核；
+- 签名和打包共用一个与构建、发布隔离的 Runner，不检出仓库、不运行构建产物。只有 OpenSSL 签名步骤使用私钥，步骤结束后才下载构建文件。签名绑定清单内容，构建源码及依赖仍需审核。
 - runtime 只保存 public key 与 已提交的版本号和清单摘要；
 - root-owned durable update journal；
 - Node current/previous slot、candidate 只读 health；
