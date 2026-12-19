@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"crypto/x509"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -52,18 +53,37 @@ func TestSignARM64Bundle(t *testing.T) {
 		write("bundle/artifacts/"+file, []byte(file))
 	}
 	args := []string{"--bundle", bundle, "--panel-arch", "arm64", "--schema", "0",
-		"--version", "0.0.1-alpha.1", "--node-version", "0.0.1-alpha.1",
-		"--signing-key", filepath.Join(root, "signing.pem"), "--trust-key", filepath.Join(root, "trust.pem")}
-	if err := run(args, io.Discard); err == nil {
-		t.Fatal("signed an ARM64 bundle without the ARM64 Native Node")
+		"--version", "0.0.1-alpha.1", "--node-version", "0.0.1-alpha.1"}
+	if err := run(append(args, "--manifest-only"), io.Discard); err == nil {
+		t.Fatal("prepared an ARM64 bundle without the ARM64 Native Node")
 	}
 	write("bundle/artifacts/virtoka-node-native_qemu-linux-arm64", []byte("native"))
+	if err := run(append(args, "--manifest-only"), io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	unsigned, err := os.ReadFile(filepath.Join(bundle, "manifest.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"manifest.sig", "release-trust.pem"} {
+		if _, err := os.Stat(filepath.Join(bundle, name)); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("unexpected %s before signing: %v", name, err)
+		}
+	}
+	args = append(args, "--signing-key", filepath.Join(root, "signing.pem"), "--trust-key", filepath.Join(root, "trust.pem"))
+	if err := run(append(args, "--manifest-only"), io.Discard); err == nil {
+		t.Fatal("manifest preparation accepted signing credentials")
+	}
 	var output strings.Builder
 	if err := run(args, &output); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := release.LoadBundle(bundle, public, 1); err != nil {
+	signed, err := release.LoadBundle(bundle, public, 1)
+	if err != nil {
 		t.Fatal(err)
+	}
+	if !bytes.Equal(signed.Canonical, unsigned) {
+		t.Fatal("offline and detached signing disagree on the manifest")
 	}
 	if !strings.Contains(output.String(), fmt.Sprintf("trust_fingerprint=SHA256:%x\n", sha256.Sum256(der))) {
 		t.Fatalf("missing PKIX fingerprint in %q", output.String())

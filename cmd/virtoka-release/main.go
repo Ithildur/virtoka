@@ -40,6 +40,7 @@ func run(arguments []string, output io.Writer) error {
 	}
 	flags := flag.NewFlagSet("virtoka-release", flag.ContinueOnError)
 	bundle := flags.String("bundle", "", "absolute clean release bundle directory")
+	manifestOnly := flags.Bool("manifest-only", false, "prepare the verified canonical manifest for detached signing")
 	privateKeyPath := flags.String("signing-key", "", "offline Ed25519 PKCS#8 private key")
 	publicKeyPath := flags.String("trust-key", "", "independently distributed Ed25519 public key")
 	productVersion := flags.String("version", "", "product version")
@@ -51,9 +52,35 @@ func run(arguments []string, output io.Writer) error {
 	}
 	if !filepath.IsAbs(*bundle) || filepath.Clean(*bundle) != *bundle ||
 		version.Validate(*productVersion) != nil || version.Validate(*nodeVersion) != nil ||
-		*schemaVersion < 0 || (*architecture != "amd64" && *architecture != "arm64") ||
-		!filepath.IsAbs(*privateKeyPath) || !filepath.IsAbs(*publicKeyPath) {
+		*schemaVersion < 0 || (*architecture != "amd64" && *architecture != "arm64") {
 		return fmt.Errorf("complete absolute release inputs are required")
+	}
+	if *manifestOnly {
+		if *privateKeyPath != "" || *publicKeyPath != "" {
+			return fmt.Errorf("manifest preparation does not accept signing credentials")
+		}
+	} else if !filepath.IsAbs(*privateKeyPath) || !filepath.IsAbs(*publicKeyPath) {
+		return fmt.Errorf("offline signing requires absolute signing and trust key paths")
+	}
+	artifacts, err := collectArtifacts(*bundle, *architecture)
+	if err != nil {
+		return err
+	}
+	manifest := releasepkg.Manifest{
+		Format: releasepkg.Format, ProductVersion: *productVersion, NodeVersion: *nodeVersion,
+		SchemaVersion:   uint64(*schemaVersion),
+		DatabaseRuntime: releasepkg.BaselineDatabaseRuntime(), Artifacts: artifacts,
+	}
+	if err := releasepkg.VerifyBundle(*bundle, manifest); err != nil {
+		return err
+	}
+	manifestPath := filepath.Join(*bundle, "manifest.json")
+	if *manifestOnly {
+		canonical, err := releasepkg.Canonical(manifest)
+		if err != nil {
+			return err
+		}
+		return writeAtomic(manifestPath, canonical, 0o644)
 	}
 	privateKey, err := loadPrivateKey(*privateKeyPath)
 	if err != nil {
@@ -75,29 +102,17 @@ func run(arguments []string, output io.Writer) error {
 	if err != nil {
 		return err
 	}
-	artifacts, err := collectArtifacts(*bundle, *architecture)
-	if err != nil {
-		return err
-	}
-	manifest := releasepkg.Manifest{
-		Format: releasepkg.Format, ProductVersion: *productVersion, NodeVersion: *nodeVersion,
-		SchemaVersion:   uint64(*schemaVersion),
-		DatabaseRuntime: releasepkg.BaselineDatabaseRuntime(), Artifacts: artifacts,
-	}
 	canonical, signature, err := releasepkg.Sign(privateKey, manifest)
 	if err != nil {
 		return err
 	}
-	if err := writeAtomic(filepath.Join(*bundle, "manifest.json"), canonical, 0o644); err != nil {
+	if err := writeAtomic(manifestPath, canonical, 0o644); err != nil {
 		return err
 	}
 	if err := writeAtomic(filepath.Join(*bundle, "manifest.sig"), signature, 0o644); err != nil {
 		return err
 	}
 	if err := writeAtomic(filepath.Join(*bundle, "release-trust.pem"), pem.EncodeToMemory(trustBlock), 0o644); err != nil {
-		return err
-	}
-	if err := releasepkg.VerifyBundle(*bundle, manifest); err != nil {
 		return err
 	}
 	fingerprint := sha256.Sum256(trustBlock.Bytes)

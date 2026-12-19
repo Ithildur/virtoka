@@ -5,10 +5,6 @@ on:
     branches: ["**"]
   pull_request:
   workflow_call:
-    outputs:
-      channel:
-        description: Release channel for a version tag
-        value: ${{ jobs.check.outputs.channel }}
     secrets:
       HEROUI_AUTH_TOKEN:
         required: true
@@ -19,8 +15,6 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-24.04
-    outputs:
-      channel: ${{ steps.version.outputs.channel }}
     services:
       postgres:
         image: timescale/timescaledb:2.32.3-pg18
@@ -45,10 +39,7 @@ jobs:
 
       - name: Validate release tag
         if: github.ref_type == 'tag'
-        id: version
-        run: |
-          channel="$(go run ./cmd/releasever channel "$GITHUB_REF_NAME")"
-          echo "channel=$channel" >> "$GITHUB_OUTPUT"
+        run: go run ./cmd/releasever validate "$GITHUB_REF_NAME"
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:

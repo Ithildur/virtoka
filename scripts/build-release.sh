@@ -10,8 +10,6 @@ repo="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
 output=""
 version=""
 node_version=""
-signing_key=""
-trust_key=""
 panel_arch="amd64"
 node_arches="amd64"
 
@@ -20,8 +18,6 @@ while [[ "$#" -gt 0 ]]; do
 	--output) [[ "$#" -ge 2 ]] || die "--output requires a directory"; output="$2"; shift 2 ;;
 	--version) [[ "$#" -ge 2 ]] || die "--version requires a value"; version="$2"; shift 2 ;;
 	--node-version) [[ "$#" -ge 2 ]] || die "--node-version requires a value"; node_version="$2"; shift 2 ;;
-	--signing-key) [[ "$#" -ge 2 ]] || die "--signing-key requires a path"; signing_key="$2"; shift 2 ;;
-	--trust-key) [[ "$#" -ge 2 ]] || die "--trust-key requires a path"; trust_key="$2"; shift 2 ;;
 	--panel-arch) [[ "$#" -ge 2 ]] || die "--panel-arch requires a value"; panel_arch="$2"; shift 2 ;;
 	--node-arches) [[ "$#" -ge 2 ]] || die "--node-arches requires a comma-separated value"; node_arches="$2"; shift 2 ;;
 	*) die "unknown argument $1" ;;
@@ -29,7 +25,6 @@ while [[ "$#" -gt 0 ]]; do
 done
 
 [[ "${output}" == /* && "${output}" != "/" ]] || die "--output must be an absolute directory"
-[[ "${signing_key}" == /* && "${trust_key}" == /* ]] || die "signing and trust key paths must be absolute"
 [[ "${panel_arch}" == "amd64" || "${panel_arch}" == "arm64" ]] || die "unsupported Panel architecture"
 host_arch="$(go env GOARCH)"
 [[ "${host_arch}" == "${panel_arch}" ]] || die "Panel CGO build requires a clean builder matching --panel-arch"
@@ -160,15 +155,12 @@ jq --arg name "${sbom_name}" --arg namespace "${sbom_namespace}" --arg created "
 	"${work}/sbom.raw.json" >"${work}/sbom.spdx.json"
 install -m 0644 "${work}/sbom.spdx.json" "${bundle}/artifacts/sbom.spdx.json"
 
-"${work}/virtoka-release" --bundle "${bundle}" \
+"${work}/virtoka-release" --manifest-only --bundle "${bundle}" \
 	--version "${version}" --schema "${schema}" --panel-arch "${panel_arch}" \
-	--node-version "${node_version}" \
-	--signing-key "${signing_key}" --trust-key "${trust_key}" >"${work}/release.txt"
+	--node-version "${node_version}"
 
 mkdir -p -- "${output}"
-archive="${output}/virtoka-${version}-linux-${panel_arch}.tar.gz"
-[[ ! -e "${archive}" ]] || die "output archive already exists"
-tar --sort=name --mtime="@${SOURCE_DATE_EPOCH}" --owner=0 --group=0 --numeric-owner \
-	-C "${work}" -cf - "$(basename -- "${bundle}")" | gzip -n >"${archive}"
-(cd -- "${output}" && sha256sum -- "$(basename -- "${archive}")" >"$(basename -- "${archive}").sha256")
-printf '%s\n' "${archive}"
+destination="${output}/${bundle##*/}"
+[[ ! -e "${destination}" ]] || die "output bundle already exists"
+mv -T -- "${bundle}" "${destination}"
+printf '%s\n' "${destination}"

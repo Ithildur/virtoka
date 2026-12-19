@@ -32,9 +32,8 @@ credential keyring、Web TLS、Node control CA/server identity、SSH maintenance
 
 ## 构建发布包
 
-`scripts/build-release.sh` 按以下优先级确定产品版本：显式 `--version`、GitHub 标签事件的
-`GITHUB_REF_NAME`（`GITHUB_REF_TYPE=tag`）、本地 HEAD 上的唯一标签。GitHub 仓库及其标签是可信版本来源，
-直接使用事件提供的标签名。本地回退没有标签或存在多个标签时，必须显式指定 `--version`。
+`scripts/build-release.sh` 只构建未签名目录，包含 `install.sh`、`artifacts/` 和经校验的 `manifest.json`。
+版本依次取自显式 `--version`、GitHub 标签名、本地 HEAD 上的唯一标签。没有唯一标签时须指定 `--version`。
 产品版本和 `--node-version` 均使用不带 `v` 前缀的严格 SemVer；省略 Node 版本时沿用产品版本。
 Panel 和 Node 从同一份源码构建。
 
@@ -48,13 +47,36 @@ Panel 和 Node 从同一份源码构建。
 | `release` Environment secrets | `VIRTOKA_RELEASE_SIGNING_KEY_PEM` | 未加密的 Ed25519 PKCS#8 私钥，完整多行 PEM |
 | `release` Environment variables | `VIRTOKA_RELEASE_TRUST_KEY_PEM` | 对应的 Ed25519 公钥，完整多行 PEM |
 
-在 `release` 环境中允许版本标签，以及需要试构建的分支。安装者需从独立渠道取得公钥和指纹。
+将 `release` 环境的部署规则设为仅允许 `main` 分支，不允许标签。私钥只放在该环境里。安装者需从独立渠道取得公钥和指纹。
 
-推送不带 `v` 前缀的 SemVer 标签会自动发布。工作流在 AMD64 和 ARM64 Runner 上分别构建 Panel。两个签名包和对应的 SHA-256 校验文件全部就绪后才创建 GitHub Release。`0.0.1-alpha.1` 这类预发布版本自动标记为 Pre-release。
+在 `main` 当前提交上推送不带 `v` 前缀的 SemVer 标签会自动发布。等签名流程启动后再推进 `main`。
+
+1. `release` 工作流在 AMD64 和 ARM64 Runner 上构建 Panel，分别上传清单与未签名文件。
+2. 默认分支上的 `sign` 工作流只接受与当前 `main` 提交一致的成功构建。签名任务只下载清单，核对版本和架构，由 OpenSSL 签名。
+3. 独立的打包任务验证签名和各文件摘要，生成压缩包和 SHA-256 校验文件。只有发布任务能写入 GitHub Release。预发布版本自动标记为 Pre-release。
 
 Panel 和 Node 按 SemVer 优先级比较版本，只接受更高版本。构建元数据（`+` 后缀）不影响优先级。重试同一次更新必须使用相同的签名清单，修订已发布的版本时使用新版本号。签名密钥轮换使用独立的信任序号。
 
-在 `Actions → release → Run workflow` 填写 `version` 可试构建。手动运行只上传工作流制品。
+试构建时在 `Actions → release → Run workflow` 选择 `main` 并填写 `version`。从后续 `sign` 工作流下载签名包。手动运行不会创建或更新 GitHub Release。
+
+### 本地离线签名
+
+将未签名目录复制到独立签名主机。使用预先审核的 `virtoka-release`，不要运行构建目录中的程序。版本、架构和数据库架构版本应与待发布清单一致。
+
+```bash
+virtoka-release --bundle /srv/virtoka-0.0.1-alpha.1-linux-amd64 \
+  --version 0.0.1-alpha.1 --node-version 0.0.1-alpha.1 --panel-arch amd64 --schema 0 \
+  --signing-key /root/release-signing.pem --trust-key /root/release-trust.pem
+```
+
+从签名目录的上一级打包并生成校验文件。
+
+```bash
+cd /srv
+name=virtoka-0.0.1-alpha.1-linux-amd64
+tar -czf "$name.tar.gz" "$name"
+sha256sum "$name.tar.gz" > "$name.tar.gz.sha256"
+```
 
 Panel 默认从 `Ithildur/virtoka` 获取 GitHub Releases，更新时按自身架构选择制品。部署容量按 [容量与性能验收](capacity.md) 独立确认。
 

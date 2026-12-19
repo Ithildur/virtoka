@@ -23,7 +23,7 @@
 | Panel 主机 root | 完全可信 | 读取控制面进程、PostgreSQL credential、keyring | root 被攻破后的机密性/完整性 |
 | PostgreSQL 管理员 | 对控制面持久化完全可信 | 读取或修改平台事实与 Timescale 数据 | 数据库管理员恶意修改后的机密性/完整性 |
 | 已注册 Host root | 对该 Host 执行与计量可信 | 控制 VM、伪造本机结果/counter | 检测恶意 root 伪造流量或 Provider 状态 |
-| 离线发布环境 | 对 release authenticity 可信 | 签署可执行制品 | 发布私钥失陷后的自动网络内恢复 |
+| 独立签名环境 | 信任默认分支的签名工作流 | 签署发布清单 | 发布私钥失陷后的自动网络内恢复 |
 | 平台 administrator/operator | 受角色约束的可信操作者 | 执行授权管理动作 | 绕过强制审计、作用域及浏览器近期认证 |
 | support/viewer/user | 不可信输入主体 | 执行 policy 允许动作 | 访问其它 Owner、Host/Provider secret |
 | Browser/网络 | 不可信 | 传输请求、响应和 WebSocket | 防止已受控终端读取当前用户可见内容 |
@@ -145,7 +145,8 @@ SSH 是默认安装和固定修复入口；手动包与短时配对只为无入�
 控制：
 
 - 独立发布 trust anchor 先验签根包；
-- offline Ed25519 signature、deterministic manifest、SemVer 防回滚、target/profile/size/digest/protocol；
+- Ed25519 签名、确定性清单、SemVer 防回滚、target/profile/size/digest/protocol；
+- 构建、签名、打包和发布使用不同 Runner。签名任务不检出仓库、不运行构建产物，只有 OpenSSL 签名步骤使用私钥。签名绑定清单内容，构建源码及依赖仍需审核；
 - runtime 只保存 public key 与 已提交的版本号和清单摘要；
 - root-owned durable update journal；
 - Node current/previous slot、candidate 只读 health；
@@ -186,7 +187,7 @@ SSH 是默认安装和固定修复入口；手动包与短时配对只为无入�
 - 外部 repository 可删除/回滚对象；checksum/加密不能提供可用性；
 - PVE/libvirt/QEMU/Linux 自身漏洞需要依赖上游维护与受控升级；
 - 流量软配额在 Host/usage incomplete 时默认 fail-open，可能产生超额使用；
-- 离线发布 key 失陷需要人工 out-of-band re-anchor。
+- 发布 key 失陷需要人工 out-of-band re-anchor。
 
 这些风险必须在部署与 SLA 中明确，不能用“已加密”“有 agent”或“有账本”过度承诺。
 

@@ -196,7 +196,7 @@ Image、backup 和冷迁移大数据不经 Panel。已开始的 Node-to-Node Dat
 
 - 一个自包含 Panel 包携带 Control Plane、Web、Node artifacts、manifest 和唯一 installer；
 - manifest 分别记录 Panel 与 Node 版本；Panel 成功后向全部已接入 Host 后台下发包内 Node artifact；
-- release 使用离线 Ed25519 key 签名、严格递增的 SemVer 版本、精确 target 和 artifact digest；
+- release 使用独立的 Ed25519 签名任务、严格递增的 SemVer 版本、精确 target 和 artifact digest；
 - 固定的本机更新执行器验签并完成 Panel/schema 切换；Node 更新不参与 Panel 提交；
 - durable update journal 是 Panel 恢复的事实来源；
 - 更新不创建专用数据库快照；管理员通过独立备份流程维护 PostgreSQL custom-format dump、匹配
